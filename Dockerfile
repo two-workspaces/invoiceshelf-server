@@ -17,6 +17,15 @@ RUN set -eux; \
 	ln -s storage/Modules /var/www/html/Modules; \
 	chown -h www-data:www-data /var/www/html/Modules
 
+# InvoiceShelf 2.4.9 prints the web server's reply headers into every invoice, estimate and
+# receipt PDF it shows, in front of the "%PDF-" that a PDF must start with, and strict readers
+# refuse such a file. Upstream fixed it in the 3.0 line (InvoiceShelf pull request 727).
+RUN set -eux; \
+	f=/var/www/html/app/Traits/GeneratesPdfTrait.php; \
+	test "$(grep -c 'make($pdf->stream(), 200' $f)" = 1; \
+	sed -i 's/make($pdf->stream(), 200/make($pdf->output(), 200/' $f; \
+	php -l $f
+
 COPY railway/setup.php railway/notice.php railway/installed.html /usr/local/share/railway/
 COPY railway/nginx.conf /etc/nginx/trusted-proxy/railway.conf
 COPY railway/fastcgi_params /tmp/fastcgi_params
