@@ -192,6 +192,10 @@ log "InvoiceShelf $want is up at $APP_URL with up to $PHP_FPM_PM_MAX_CHILDREN PH
 # expired estimates.
 (
 	trap - TERM INT
+	# A task cut off by a restart leaves its lock on the volume, and that would stop recurring
+	# invoices for 24 hours. Nothing else runs at this point, so any lock is a leftover.
+	(cd $app && as_app php -d log_errors=0 artisan schedule:clear-cache --no-interaction) >/dev/null 2>&1 ||
+		log "couldn't clear the old scheduler locks"
 	while :; do
 		sleep $((60 - $(date +%s) % 60))
 		out=$(cd $app && as_app php -d log_errors=0 artisan schedule:run --no-interaction 2>&1)
