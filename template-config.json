@@ -6,7 +6,7 @@
       "name": "InvoiceShelf",
       "build": {},
       "source": {
-        "image": "ghcr.io/two-workspaces/invoiceshelf-server:dbb0c4c"
+        "image": "ghcr.io/two-workspaces/invoiceshelf-server:68643a1"
       },
       "deploy": {
         "startCommand": null,
@@ -51,7 +51,7 @@
         },
         "DEFAULT_CURRENCY": {
           "defaultValue": "USD",
-          "description": "Your company's currency, as a code such as EUR or PLN. Read once, at install. Choose it now: it is hard to change after the first customer.",
+          "description": "Your company's currency, as a code such as EUR or PLN. Read once, at install. It can't be changed after the first customer or item.",
           "isOptional": false
         },
         "DEFAULT_LANGUAGE": {
