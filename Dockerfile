@@ -1,4 +1,4 @@
-# The official InvoiceShelf image (nginx, PHP-FPM and Laravel's scheduler under s6), pinned to
+# The official InvoiceShelf image (nginx, PHP-FPM and Laravel's scheduler), pinned to
 # a release. The wrapper adds what Railway needs: InvoiceShelf's setup is finished before the
 # site opens, so no visitor can become its administrator; the setup's own addresses are closed;
 # database upgrades run on start; installed modules live on the volume; nginx passes on
@@ -36,6 +36,8 @@ COPY --chmod=0755 railway/railway-notice railway/railway-entrypoint /usr/local/b
 # version changes that seeder or the image's start scripts: compare them before bumping.
 RUN set -eux; \
 	cat /tmp/fastcgi_params >>/etc/nginx/fastcgi_params; rm /tmp/fastcgi_params; \
+	grep -q '^worker_processes  auto;' /etc/nginx/nginx.conf.template; \
+	sed -i 's/^worker_processes  auto;/worker_processes 2;/' /etc/nginx/nginx.conf.template; \
 	bash -n /usr/local/bin/railway-entrypoint; \
 	for f in /usr/local/share/railway/*.php; do php -l "$f"; done; \
 	printf '%s\n' \

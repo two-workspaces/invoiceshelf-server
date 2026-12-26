@@ -6,7 +6,7 @@
       "name": "InvoiceShelf",
       "build": {},
       "source": {
-        "image": "ghcr.io/two-workspaces/invoiceshelf-server:SHA"
+        "image": "ghcr.io/two-workspaces/invoiceshelf-server:e64e73e"
       },
       "deploy": {
         "startCommand": null,

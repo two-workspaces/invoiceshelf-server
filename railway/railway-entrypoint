@@ -1,8 +1,8 @@
 #!/bin/bash
 # Start script for InvoiceShelf on Railway: prepares the volume, checks the variables and the
-# database, installs or upgrades InvoiceShelf before anyone can reach it, then hands over to
-# the image's own start as www-data. Anything that would crash-loop shows a page saying what
-# to fix, and the deploy stays up.
+# database, installs or upgrades InvoiceShelf before anyone can reach it, then starts it as
+# www-data. Anything that would crash-loop shows a page saying what to fix, and the deploy
+# stays up.
 set -uo pipefail
 log() { echo "railway: $*"; }
 esc() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
@@ -153,10 +153,53 @@ export SESSION_DRIVER=${SESSION_DRIVER:-file} CACHE_STORE=${CACHE_STORE:-file}
 export SESSION_LIFETIME=${SESSION_LIFETIME:-1440}
 [[ $APP_URL = https://* ]] && export SESSION_SECURE_COOKIE=true
 
+# Errors go to the deploy's logs instead of a file that grows on the volume.
+export LOG_CHANNEL=${LOG_CHANNEL:-stderr} LOG_LEVEL=${LOG_LEVEL:-warning}
+
 stop_page
-log "starting InvoiceShelf $want at $APP_URL with up to $PHP_FPM_PM_MAX_CHILDREN PHP workers ($mem MB)"
 # The image expects to run as www-data from the start, and nginx and PHP open the log output
 # by its path, which only the owner may do: so it becomes a pipe that www-data owns.
 exec > >(exec /command/s6-setuidgid www-data cat) 2>&1
 chown www-data /proc/$$/fd/1 /proc/$$/fd/2
-exec /command/s6-setuidgid www-data docker-php-serversideup-entrypoint /init
+
+# The image starts nginx, PHP and the scheduler with s6, which only runs as process 1, and on
+# Railway that place is taken. So this script starts the same three. Asked for php-fpm, the
+# image's start script still writes the nginx configuration and InvoiceShelf's .env first.
+fpm= nginx= tasks=
+stop() {
+	trap '' TERM INT
+	[ -z "$tasks" ] || kill "$tasks" 2>/dev/null
+	[ -z "$nginx" ] || kill -QUIT "$nginx" 2>/dev/null && wait "$nginx" 2>/dev/null
+	[ -z "$fpm" ] || kill -QUIT "$fpm" 2>/dev/null && wait "$fpm" 2>/dev/null
+	exit 0
+}
+trap stop TERM INT
+rm -f /etc/nginx/nginx.conf /etc/nginx/conf.d/default.conf /etc/nginx/site-opts.d/*.conf
+/command/s6-setuidgid www-data docker-php-serversideup-entrypoint php-fpm --nodaemonize &
+fpm=$!
+until (exec 3<>/dev/tcp/127.0.0.1/9000) 2>/dev/null; do
+	kill -0 $fpm 2>/dev/null || { log "PHP did not start"; exit 1; }
+	sleep 0.3
+done
+/command/s6-setuidgid www-data nginx &
+nginx=$!
+log "InvoiceShelf $want is up at $APP_URL with up to $PHP_FPM_PM_MAX_CHILDREN PHP workers ($mem MB)"
+
+# Laravel's scheduler, every minute on the clock: recurring invoices, overdue invoices and
+# expired estimates.
+(
+	trap - TERM INT
+	while :; do
+		sleep $((60 - $(date +%s) % 60))
+		out=$(cd $app && as_app php -d log_errors=0 artisan schedule:run --no-interaction 2>&1)
+		if [ $? != 0 ] || [[ $out == *FAIL* ]]; then
+			log "scheduled tasks reported a failure: $(printf '%s' "$out" | tail -n 5)"
+		fi
+	done
+) &
+tasks=$!
+
+wait -n "$fpm" "$nginx"
+log "nginx or PHP stopped: restarting"
+kill "$fpm" "$nginx" "$tasks" 2>/dev/null
+exit 1
