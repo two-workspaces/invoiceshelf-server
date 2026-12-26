@@ -69,6 +69,9 @@ for d in Modules fonts logs app/public framework/cache/data framework/sessions f
 	mkdir -p "$data/$d"
 done
 find $data -path $data/lost+found -prune -o ! -user www-data -exec chown -h www-data:www-data {} +
+# Railway's volumes come with a lost+found only root can open, and InvoiceShelf's full backup
+# stops at a folder it can't read.
+[ ! -d $data/lost+found ] || chmod 755 $data/lost+found
 # Compiled code from an older image must not outlive it.
 rm -f $data/framework/views/*.php $app/bootstrap/cache/*.php $app/.env
 
