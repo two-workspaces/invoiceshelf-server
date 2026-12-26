@@ -1,0 +1,8 @@
+
+# Railway: InvoiceShelf trusts every X-Forwarded-* header, so it gets only values nginx vouches
+# for. Otherwise a visitor could pick the host in a password reset link, or a new address for
+# each password guess.
+fastcgi_param  HTTP_X_FORWARDED_FOR   $remote_addr;
+fastcgi_param  HTTP_X_FORWARDED_HOST  $http_host;
+fastcgi_param  HTTP_X_FORWARDED_PORT  $railway_port;
+fastcgi_param  HTTP_X_FORWARDED_AWS_ELB "";

@@ -1,0 +1,162 @@
+#!/bin/bash
+# Start script for InvoiceShelf on Railway: prepares the volume, checks the variables and the
+# database, installs or upgrades InvoiceShelf before anyone can reach it, then hands over to
+# the image's own start as www-data. Anything that would crash-loop shows a page saying what
+# to fix, and the deploy stays up.
+set -uo pipefail
+log() { echo "railway: $*"; }
+esc() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
+as_app() { /command/s6-setuidgid www-data env HOME=/tmp "$@"; }
+setup() { as_app php -d log_errors=0 -d display_errors=0 /usr/local/share/railway/setup.php "$@" 2>&1; }
+
+app=/var/www/html
+data=$app/storage
+page=
+placeholder() { stop_page; NOTICE_PENDING=1 railway-notice "$@" & page=$!; }
+stop_page() {
+	[ -n "$page" ] || return 0
+	kill "$page" 2>/dev/null
+	wait "$page" 2>/dev/null
+	page=
+	sleep 0.5 # the port must be free before anything else binds it
+}
+notice() { stop_page; exec railway-notice "$@"; }
+
+case "${PORT:-}" in '' | *[!0-9]*) export PORT=8080 ;; esac
+export NGINX_HTTP_PORT=$PORT
+
+if ! awk -v d="$data" '$2 == d { found = 1 } END { exit !found }' /proc/self/mounts; then
+	notice "Attach a volume at $data" "InvoiceShelf keeps uploads, modules and sign-ins in <code>$data</code>, and this service has no volume there. Attach one with that mount path and redeploy."
+fi
+
+# These end up in a file that is written with sed, so they go in only when they can't break it.
+export DB_CONNECTION=pgsql DB_PORT=${DB_PORT:-5432}
+for v in DB_HOST DB_PORT DB_DATABASE DB_USERNAME DB_PASSWORD; do
+	val=${!v:-}
+	if ! [[ $val =~ ^[A-Za-z0-9._-]+$ ]]; then
+		notice "Fix $v" "The service variable <b>$v</b> is empty or has characters other than letters, digits, dots, dashes and underscores. The template takes it from the Postgres service, for example <code>\${{Postgres.POSTGRES_PASSWORD}}</code>. Set it back and redeploy."
+	fi
+done
+if ! [[ ${APP_KEY:-} =~ ^base64:[A-Za-z0-9+/]{43}=$ ]]; then
+	notice "Set APP_KEY" "The service variable <b>APP_KEY</b> must be <code>base64:</code> followed by 44 characters that end in <code>=</code>. It protects sign-ins and the links customers get. Use the value the template generated, or make one with <code>echo \"base64:\$(openssl rand -base64 32)\"</code>, and redeploy."
+fi
+
+APP_URL=${APP_URL:-}
+APP_URL=${APP_URL%/}
+[ "$APP_URL" != "https:/" ] && [ -n "$APP_URL" ] || APP_URL="https://${RAILWAY_PUBLIC_DOMAIN:-localhost}"
+if ! [[ $APP_URL =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
+	notice "Fix APP_URL" "The service variable <b>APP_URL</b> (<code>$(esc "$APP_URL")</code>) must be the address of this service, such as <code>https://billing.example.com</code>, with nothing after the domain. Links in emails start with it. Change it and redeploy."
+fi
+export APP_URL
+
+export ADMIN_EMAIL=${ADMIN_EMAIL:-admin@example.com} ADMIN_NAME=${ADMIN_NAME:-Administrator}
+export COMPANY_NAME=${COMPANY_NAME:-My Company}
+export DEFAULT_CURRENCY=${DEFAULT_CURRENCY:-USD} DEFAULT_LANGUAGE=${DEFAULT_LANGUAGE:-en}
+export DEFAULT_TIME_ZONE=${DEFAULT_TIME_ZONE:-UTC}
+export ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+if ! [[ $ADMIN_EMAIL =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
+	notice "Fix ADMIN_EMAIL" "The service variable <b>ADMIN_EMAIL</b> (<code>$(esc "$ADMIN_EMAIL")</code>) is not an email address. You sign in with it. Change it and redeploy."
+fi
+bytes=$(printf '%s' "$ADMIN_PASSWORD" | wc -c)
+if [ "$bytes" -lt 12 ] || [ "$bytes" -gt 72 ]; then
+	notice "Set ADMIN_PASSWORD" "The service variable <b>ADMIN_PASSWORD</b> must be 12 to 72 characters long. It is the password of the administrator <code>$(esc "$ADMIN_EMAIL")</code>. Set a long one and redeploy."
+fi
+
+# A Railway volume belongs to root and hides what the image has in storage/.
+as_app test -w $data || chown www-data:www-data $data
+cp -an /usr/local/share/railway/storage/. $data/ 2>/dev/null
+for d in Modules fonts logs app/public framework/cache/data framework/sessions framework/views; do
+	mkdir -p "$data/$d"
+done
+find $data -path $data/lost+found -prune -o ! -user www-data -exec chown -h www-data:www-data {} +
+# Compiled code from an older image must not outlive it.
+rm -f $data/framework/views/*.php $app/bootstrap/cache/*.php $app/.env
+
+# On a first deploy Postgres may still be starting. Credentials the server refuses get a page
+# that stays until the variables are fixed.
+i=0
+waiting="Postgres at <code>$(esc "$DB_HOST")</code> doesn't answer yet. On a first deploy this takes a minute. If it lasts, check that the Postgres service is running and that <b>DB_HOST</b> is its private address. InvoiceShelf starts by itself once Postgres answers.<script>setTimeout(()=>location.reload(),15000)</script>"
+while :; do
+	state=$(setup check)
+	rc=$?
+	[ $rc = 0 ] && break
+	if [ $rc = 2 ]; then
+		notice "The database refused the sign-in" "Postgres at <code>$(esc "$DB_HOST")</code> answered: <code>$(esc "$state")</code>. Check <b>DB_USERNAME</b>, <b>DB_PASSWORD</b> and <b>DB_DATABASE</b> against the Postgres service's variables, then redeploy."
+	fi
+	[ $((i % 12)) = 0 ] && log "waiting for the database at $DB_HOST: $state"
+	[ $i = 2 ] && placeholder "Waiting for the database" "$waiting"
+	# Railway shows only a deploy that passes its health check, so before the check gives up
+	# the page starts passing it: otherwise nobody would ever see what is wrong.
+	if [ $SECONDS -gt "${DATABASE_WAIT_SECONDS:-420}" ] && [ -e /tmp/railway-notice/pending ]; then
+		stop_page
+		railway-notice "Waiting for the database" "$waiting" &
+		page=$!
+	fi
+	i=$((i + 1))
+	sleep 5
+done
+
+want=$(tr -d '[:space:]' <$app/version.md)
+case $state in
+empty | partial)
+	if ! out=$(setup settings); then
+		notice "Fix ${out%%|*}" "The service variable <b>$(esc "${out%%|*}")</b> has a value InvoiceShelf can't use. $(esc "${out#*|}"). Change it and redeploy: the install then starts."
+	fi
+	placeholder "Installing InvoiceShelf" "This takes less than a minute. This page reloads itself.<script>setTimeout(()=>location.reload(),10000)</script>"
+	[ "$state" = empty ] || log "the last install was cut off: starting it over"
+	log "first start: installing InvoiceShelf $want"
+	if ! out=$(setup install); then
+		notice "InvoiceShelf could not be installed" "<code>$(esc "$(printf '%s' "$out" | tail -n 5)")</code><br>Fix the cause and redeploy: the install starts over."
+	fi
+	log "installed; sign in as $ADMIN_EMAIL with ADMIN_PASSWORD"
+	;;
+installed*)
+	have=${state#installed }
+	if [ "$have" != "$want" ] && [ "$(printf '%s\n%s\n' "$have" "$want" | sort -V | tail -n 1)" = "$have" ]; then
+		notice "This InvoiceShelf is older than its database" "The database is at version $(esc "$have") and this image is $(esc "$want"). Deploy an image of version $(esc "$have") or newer."
+	fi
+	if [ "$have" != "$want" ]; then
+		placeholder "Upgrading the database" "From $(esc "$have") to $(esc "$want"). This page reloads itself.<script>setTimeout(()=>location.reload(),10000)</script>"
+		log "upgrading the database from $have to $want"
+		if ! out=$(setup upgrade); then
+			notice "The database upgrade failed" "<code>$(esc "$(printf '%s' "$out" | tail -n 5)")</code><br>Fix the cause and redeploy, or go back to the image of version $(esc "$have") and a backup from before the upgrade."
+		fi
+	fi
+	out=$(setup password)
+	[ -z "$out" ] || log "$out"
+	;;
+*)
+	notice "This database holds something else" "The database <code>$(esc "$DB_DATABASE")</code> has tables, but they aren't from a finished InvoiceShelf install, so nothing was changed. Point the service at an empty database, or restore the one InvoiceShelf used, and redeploy."
+	;;
+esac
+unset ADMIN_PASSWORD
+
+# Memory this service may use, in MB. A Railway replica that runs as a VM has no cgroup limit
+# on some boots and starts with about half its limit as RAM, so anything small counts as 0.5 GB.
+limit=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo max)
+if [[ $limit =~ ^[0-9]+$ ]] && [ "$limit" -lt $((1 << 40)) ]; then
+	mem=$((limit / 1048576))
+else
+	mem=$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)
+	[ "$mem" -ge 900 ] || mem=476
+fi
+workers=$(((mem - 180) / 70))
+export PHP_FPM_PM_MAX_CHILDREN=${PHP_FPM_WORKERS:-$((workers < 4 ? 4 : workers > 20 ? 20 : workers))}
+[[ $PHP_FPM_PM_MAX_CHILDREN =~ ^[1-9][0-9]*$ ]] || export PHP_FPM_PM_MAX_CHILDREN=8
+
+export CONTAINERIZED=true
+# Session cookies stay with the host that set them, so a custom domain works without a setting;
+# the second name below is Sanctum's own word for "the host of this request".
+unset SESSION_DOMAIN
+export SANCTUM_STATEFUL_DOMAINS="${APP_URL#*://},__SANCTUM_CURRENT_REQUEST_HOST__"
+export SESSION_DRIVER=${SESSION_DRIVER:-file} CACHE_STORE=${CACHE_STORE:-file}
+export SESSION_LIFETIME=${SESSION_LIFETIME:-1440}
+[[ $APP_URL = https://* ]] && export SESSION_SECURE_COOKIE=true
+
+stop_page
+log "starting InvoiceShelf $want at $APP_URL with up to $PHP_FPM_PM_MAX_CHILDREN PHP workers ($mem MB)"
+# The image expects to run as www-data from the start, and nginx and PHP open the log output
+# by its path, which only the owner may do: so it becomes a pipe that www-data owns.
+exec > >(exec /command/s6-setuidgid www-data cat) 2>&1
+chown www-data /proc/$$/fd/1 /proc/$$/fd/2
+exec /command/s6-setuidgid www-data docker-php-serversideup-entrypoint /init

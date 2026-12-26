@@ -1,0 +1,170 @@
+{
+  "buckets": {},
+  "services": {
+    "8e884d2c-1665-4058-a941-2ed8c06755d4": {
+      "icon": "https://raw.githubusercontent.com/two-workspaces/invoiceshelf-server/main/icon.png",
+      "name": "InvoiceShelf",
+      "build": {},
+      "source": {
+        "image": "ghcr.io/two-workspaces/invoiceshelf-server:SHA"
+      },
+      "deploy": {
+        "startCommand": null,
+        "healthcheckPath": "/up",
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "requiredMountPath": "/var/www/html/storage"
+      },
+      "volumeMounts": {
+        "295b394e-663c-472a-a6af-b7a56a0ed176": {
+          "mountPath": "/var/www/html/storage"
+        }
+      },
+      "networking": {
+        "serviceDomains": {
+          "<hasDomain>:8080": {
+            "port": 8080
+          }
+        },
+        "tcpProxies": {}
+      },
+      "variables": {
+        "ADMIN_EMAIL": {
+          "defaultValue": "admin@example.com",
+          "description": "The email address you sign in with. Put your own here before the first deploy. Read once, at install.",
+          "isOptional": false
+        },
+        "ADMIN_PASSWORD": {
+          "defaultValue": "${{secret(24, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "description": "Generated password for the first sign-in (12 to 72 characters). Changing it here and redeploying resets a lost password.",
+          "isOptional": false
+        },
+        "ADMIN_NAME": {
+          "defaultValue": "Administrator",
+          "description": "Your name in InvoiceShelf. Read once, at install.",
+          "isOptional": false
+        },
+        "COMPANY_NAME": {
+          "defaultValue": "My Company",
+          "description": "Your company's name, printed on invoices. Read once, at install; change it in Settings afterwards.",
+          "isOptional": false
+        },
+        "DEFAULT_CURRENCY": {
+          "defaultValue": "USD",
+          "description": "Your company's currency, as a code such as EUR or PLN. Read once, at install. Choose it now: it is hard to change after the first customer.",
+          "isOptional": false
+        },
+        "DEFAULT_LANGUAGE": {
+          "defaultValue": "en",
+          "description": "Language code for the app and the PDFs, such as en, de, fr, es or pl. Read once, at install.",
+          "isOptional": false
+        },
+        "DEFAULT_TIME_ZONE": {
+          "defaultValue": "UTC",
+          "description": "Time zone for due dates and recurring invoices, such as Europe/Paris. Read once, at install.",
+          "isOptional": false
+        },
+        "APP_URL": {
+          "defaultValue": "https://${{RAILWAY_PUBLIC_DOMAIN}}",
+          "description": "Address used for links in emails. With your own domain, put it here, such as https://billing.example.com.",
+          "isOptional": false
+        },
+        "APP_KEY": {
+          "defaultValue": "base64:${{secret(42, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}A=",
+          "description": "Generated key that protects sign-ins and customer links. Keep it: a new one signs everybody out.",
+          "isOptional": false
+        },
+        "DB_HOST": {
+          "defaultValue": "${{Postgres.RAILWAY_PRIVATE_DOMAIN}}",
+          "description": "Postgres on the private network; leave as is.",
+          "isOptional": false
+        },
+        "DB_DATABASE": {
+          "defaultValue": "${{Postgres.POSTGRES_DB}}",
+          "description": "Database name from Postgres; leave as is.",
+          "isOptional": false
+        },
+        "DB_USERNAME": {
+          "defaultValue": "${{Postgres.POSTGRES_USER}}",
+          "description": "Database user from Postgres; leave as is.",
+          "isOptional": false
+        },
+        "DB_PASSWORD": {
+          "defaultValue": "${{Postgres.POSTGRES_PASSWORD}}",
+          "description": "Database password from Postgres; leave as is.",
+          "isOptional": false
+        },
+        "PORT": {
+          "defaultValue": "8080",
+          "description": "Port InvoiceShelf listens on; the public domain uses it. Leave as is.",
+          "isOptional": false
+        },
+        "RAILWAY_HEALTHCHECK_TIMEOUT_SEC": {
+          "defaultValue": "600",
+          "description": "Time for the first start to wait for Postgres and install.",
+          "isOptional": false
+        },
+        "RAILWAY_DEPLOYMENT_DRAINING_SECONDS": {
+          "defaultValue": "30",
+          "description": "Time to finish open requests before a redeploy.",
+          "isOptional": false
+        }
+      }
+    },
+    "1601347d-7ec7-4ab9-a39d-6c31c2663816": {
+      "icon": "https://devicons.railway.com/i/postgresql.svg",
+      "name": "Postgres",
+      "build": {},
+      "source": {
+        "image": "postgres:17.12-alpine"
+      },
+      "deploy": {
+        "requiredMountPath": "/var/lib/postgresql/data",
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "startCommand": "/bin/sh -c 'm=$(cat /sys/fs/cgroup/memory.max 2>/dev/null); case \"$m\" in \"\"|max) m=8000000000;; esac; sb=$((m / 1048576 / 8)); [ $sb -gt 128 ] && sb=128; [ $sb -lt 32 ] && sb=32; exec docker-entrypoint.sh postgres -c shared_buffers=${sb}MB -c max_wal_size=256MB'"
+      },
+      "volumeMounts": {
+        "c1d652ac-349b-436e-850f-7b5b854b7b09": {
+          "mountPath": "/var/lib/postgresql/data"
+        }
+      },
+      "networking": {
+        "serviceDomains": {},
+        "tcpProxies": {}
+      },
+      "variables": {
+        "POSTGRES_USER": {
+          "defaultValue": "invoiceshelf",
+          "description": "Database user; leave as is.",
+          "isOptional": false
+        },
+        "POSTGRES_PASSWORD": {
+          "defaultValue": "${{secret(32, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "description": "Generated database password. Set when the volume is empty; changing it here later doesn't change the database.",
+          "isOptional": false
+        },
+        "POSTGRES_DB": {
+          "defaultValue": "invoiceshelf",
+          "description": "Database name; leave as is.",
+          "isOptional": false
+        },
+        "PGDATA": {
+          "defaultValue": "/var/lib/postgresql/data/pgdata",
+          "description": "Data directory on the volume; leave as is.",
+          "isOptional": false
+        },
+        "DATABASE_URL": {
+          "defaultValue": "postgresql://${{POSTGRES_USER}}:${{POSTGRES_PASSWORD}}@${{RAILWAY_PRIVATE_DOMAIN}}:5432/${{POSTGRES_DB}}",
+          "description": "Connection URL on the private network; leave as is.",
+          "isOptional": false
+        },
+        "RAILWAY_DEPLOYMENT_DRAINING_SECONDS": {
+          "defaultValue": "60",
+          "description": "Time for Postgres to shut down cleanly.",
+          "isOptional": false
+        }
+      }
+    }
+  }
+}
