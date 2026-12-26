@@ -49,9 +49,11 @@
 
 **Backups.** **Settings → Backup** makes a zip with a database dump, and with your files if you choose the full one. It is stored on the same volume, so download it. A full backup also holds the service's settings with its passwords. [Volume backups](https://docs.railway.com/volumes/backups) work too.
 
-**Updates.** InvoiceShelf's own updater is off, because a redeploy would undo it. When a new version of this template is deployed, the database is upgraded on start. Take a backup first. InvoiceShelf gives the 2.x line security fixes until 1 September 2027.
+**Updates.** InvoiceShelf's own updater is off, because a redeploy would undo it. When a new version of this template is deployed, the database is upgraded on start. Take a backup first. The 2.x line, which this template runs, gets only security fixes from InvoiceShelf, and only until 2027-09-01.
 
 **Memory.** Measured on Railway with six people browsing and downloading PDFs at once: InvoiceShelf used up to 0.14 GB and Postgres up to 0.12 GB. It also runs with a limit of 0.5 GB for each. At that size, several people opening invoices of 500 lines at the same moment can get an error page; with 200 lines it was fine.
+
+**Modules.** InvoiceShelf downloads modules without checking the server's TLS certificate, and a module's code can read all your data. Leave modules uninstalled unless you need one and accept that risk, and take a backup before you install it.
 
 **What it sends out.** Opening **Modules** contacts invoiceshelf.com and sends it your site's address and InvoiceShelf version. If you set up automatic exchange rates, InvoiceShelf also asks the rate provider you chose.
 
