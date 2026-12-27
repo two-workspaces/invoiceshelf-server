@@ -4,5 +4,6 @@
   "description": "Invoices, estimates, payments and expenses for small businesses",
   "category": "Other",
   "image": "https://raw.githubusercontent.com/two-workspaces/invoiceshelf-server/main/icon.png",
-  "id": "049a75ca-1d92-49df-8f11-6a47dce553e0"
+  "id": "049a75ca-1d92-49df-8f11-6a47dce553e0",
+  "published": true
 }
